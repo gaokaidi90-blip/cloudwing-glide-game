@@ -1,0 +1,1069 @@
+openapi: 3.1.0
+info:
+  title: 云翼滑翔：风之航迹 Web API
+  version: 1.0.0
+  description: |
+    用户端与游戏服务端之间的接口契约（P2）。
+    - Web 端只承载账号、战绩、积分与运营，不承载飞行玩法。
+    - 统一响应体：{ code, message, data, traceId }，code=0 表示成功。
+    - 所有列表接口 cursor 分页，禁止 offset。
+    - 时间一律 ISO 8601 存储，界面按 Asia/Shanghai 展示。
+    - 积分与金额一律整数，禁止浮点。
+servers:
+  - url: {{API_BASE}}/api/v1
+    description: 部署时替换为实际网关地址
+security:
+  - bearerAuth: []
+tags:
+  - name: 认证
+  - name: 个人信息
+  - name: 实名
+  - name: 关卡进度
+  - name: 竞速记录
+  - name: 战绩汇总
+  - name: 排行榜
+  - name: 积分账户
+  - name: 兑换
+
+paths:
+  # ───────────────────────── 1. 注册 ─────────────────────────
+  /auth/sms/send:
+    post:
+      tags: [认证]
+      summary: 发送短信验证码（发送前需通过人机校验）
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone, captchaToken]
+              properties:
+                phone: { type: string, example: "13812345678" }
+                countryCode: { type: string, example: "+86", default: "+86" }
+                scene: { type: string, enum: [register, login, reset], example: register }
+                captchaToken: { type: string, description: 滑块/图形校验通过后服务端返回的一次性令牌 }
+      responses:
+        '200':
+          description: 已发送（防枚举：不区分手机号是否已注册）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+              example:
+                code: 0
+                message: ok
+                data: { expireInSeconds: 300 }
+                traceId: 7f3a2c1e9d4b
+        '429':
+          description: 发送过于频繁（60 秒节流或当日上限 10 条）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrBody' }
+              example: { code: "AUTH_1003", message: "验证码发送过于频繁，请 60 秒后重试", data: null, traceId: 7f3a2c1e9d4b }
+
+  /auth/register/phone:
+    post:
+      tags: [认证]
+      summary: 手机号 + 验证码注册
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone, code, nickname]
+              properties:
+                phone: { type: string, example: "13812345678" }
+                code: { type: string, example: "582614", description: 6 位数字 }
+                nickname: { type: string, example: "追风者", minLength: 2, maxLength: 16 }
+      responses:
+        '201':
+          description: 注册成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+              example:
+                code: 0
+                message: ok
+                data:
+                  playerId: 10086
+                  nickname: 追风者
+                  phoneMasked: "138****5678"
+                  accessToken: eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMDA4NiJ9.x7Q
+                  refreshToken: rt_9f2c4e6a8b1d3f5a
+                  accessExpiresAt: "2026-12-16T11:08:00+08:00"
+                traceId: 7f3a2c1e9d4b
+        '400':
+          description: 验证码错误或已过期
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrBody' }
+              example: { code: "AUTH_1002", message: "验证码错误或已过期", data: null, traceId: 7f3a2c1e9d4b }
+
+  /auth/register/email:
+    post:
+      tags: [认证]
+      summary: 邮箱 + 密码注册（密码 argon2id 哈希存储）
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password, nickname]
+              properties:
+                email: { type: string, format: email, example: "wind@example.com" }
+                password: { type: string, format: password, minLength: 8, maxLength: 64, example: "W1ng@2026" }
+                nickname: { type: string, example: "追风者", minLength: 2, maxLength: 16 }
+      responses:
+        '201':
+          description: 注册成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+              example:
+                code: 0
+                message: ok
+                data:
+                  playerId: 10086
+                  nickname: 追风者
+                  emailMasked: "w**d@example.com"
+                  accessToken: eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMDA4NiJ9.x7Q
+                  refreshToken: rt_9f2c4e6a8b1d3f5a
+                  accessExpiresAt: "2026-12-16T11:08:00+08:00"
+                traceId: 7f3a2c1e9d4b
+
+  # ───────────────────────── 2. 登录 ─────────────────────────
+  /auth/login/phone:
+    post:
+      tags: [认证]
+      summary: 手机号验证码登录
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone, code]
+              properties:
+                phone: { type: string, example: "13812345678" }
+                code: { type: string, example: "582614" }
+      responses:
+        '200':
+          description: 登录成功（失败 5 次锁定 10 分钟）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+              example:
+                code: 0
+                message: ok
+                data:
+                  playerId: 10086
+                  nickname: 追风者
+                  phoneMasked: "138****5678"
+                  accessToken: eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMDA4NiJ9.x7Q
+                  refreshToken: rt_9f2c4e6a8b1d3f5a
+                  accessExpiresAt: "2026-12-16T11:08:00+08:00"
+                traceId: 7f3a2c1e9d4b
+        '423':
+          description: 账号已锁定（回显锁定与解锁时间）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrBody' }
+              example:
+                code: "AUTH_1004"
+                message: "登录失败次数过多，账号已锁定"
+                data: { unlockAt: "2026-12-16T10:35:00+08:00", lockedSeconds: 600 }
+                traceId: 7f3a2c1e9d4b
+
+  /auth/login/email:
+    post:
+      tags: [认证]
+      summary: 邮箱密码登录
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email, example: "wind@example.com" }
+                password: { type: string, format: password, example: "W1ng@2026" }
+      responses:
+        '200':
+          description: 登录成功（防枚举：未注册与密码错误同一句提示）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+              example:
+                code: 0
+                message: ok
+                data:
+                  playerId: 10086
+                  nickname: 追风者
+                  emailMasked: "w**d@example.com"
+                  accessToken: eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMDA4NiJ9.x7Q
+                  refreshToken: rt_9f2c4e6a8b1d3f5a
+                  accessExpiresAt: "2026-12-16T11:08:00+08:00"
+                traceId: 7f3a2c1e9d4b
+        '401':
+          description: 邮箱或密码错误（防枚举统一文案）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrBody' }
+              example: { code: "AUTH_1007", message: "邮箱或密码错误", data: null, traceId: 7f3a2c1e9d4b }
+
+  /auth/refresh:
+    post:
+      tags: [认证]
+      summary: Refresh 轮换（旧 token 立即失效；检测到复用即吊销全部会话）
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refreshToken]
+              properties:
+                refreshToken: { type: string, example: "rt_9f2c4e6a8b1d3f5a" }
+      responses:
+        '200':
+          description: 轮换成功，返回新的一对 token
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+              example:
+                code: 0
+                message: ok
+                data:
+                  accessToken: eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMDA4NiJ9.y8R
+                  refreshToken: rt_3a5b7c9d1e2f4a6b
+                  accessExpiresAt: "2026-12-16T11:08:00+08:00"
+                traceId: 7f3a2c1e9d4b
+        '401':
+          description: refresh token 无效/已轮换/被复用（复用触发全部会话吊销）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrBody' }
+              example:
+                code: "AUTH_1005"
+                message: "登录状态已失效，请重新登录"
+                data: { allSessionsRevoked: true }
+                traceId: 7f3a2c1e9d4b
+
+  /auth/logout:
+    post:
+      tags: [认证]
+      summary: 退出当前设备
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                refreshToken: { type: string, example: "rt_9f2c4e6a8b1d3f5a" }
+      responses:
+        '200':
+          description: 已退出
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+              example: { code: 0, message: ok, data: null, traceId: 7f3a2c1e9d4b }
+
+  /auth/logout-all:
+    post:
+      tags: [认证]
+      summary: 退出全部设备
+      responses:
+        '200':
+          description: 全部会话已吊销
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+              example:
+                code: 0
+                message: ok
+                data: { revokedSessionCount: 3 }
+                traceId: 7f3a2c1e9d4b
+
+  # ───────────────────────── 3. 第三方 openid 绑定 ─────────────────────────
+  /auth/bind/openid/code:
+    post:
+      tags: [认证]
+      summary: 生成一次性绑定 code（5 分钟有效、一次性），用户回到游戏客户端确认
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                openidProvider: { type: string, enum: [wechat, apple], example: wechat }
+      responses:
+        '200':
+          description: 绑定码已生成
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+              example:
+                code: 0
+                message: ok
+                data:
+                  bindCode: "bc_8f2a91c3d5e7"
+                  expiresAt: "2026-12-16T10:58:00+08:00"
+                traceId: 7f3a2c1e9d4b
+
+  /auth/openid/bind:
+    post:
+      tags: [认证]
+      summary: 游戏客户端用一次性 code 换取并绑定 openid
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [bindCode, openid]
+              properties:
+                bindCode: { type: string, example: "bc_8f2a91c3d5e7" }
+                openid: { type: string, example: "oXy8AbCdEfGh1234567890" }
+      responses:
+        '200':
+          description: 绑定成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+              example:
+                code: 0
+                message: ok
+                data:
+                  bound: true
+                  boundAt: "2026-12-16T10:53:30+08:00"
+                  openidMasked: "oXy8***890"
+                traceId: 7f3a2c1e9d4b
+        '400':
+          description: 绑定码无效或已过期
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrBody' }
+              example: { code: "AUTH_1006", message: "绑定码无效或已过期，请重新生成", data: null, traceId: 7f3a2c1e9d4b }
+
+  /auth/openid/unbind:
+    post:
+      tags: [认证]
+      summary: 解绑第三方 openid（需密码或验证码二次确认）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [openid, confirmCode]
+              properties:
+                openid: { type: string, example: "oXy8AbCdEfGh1234567890" }
+                confirmCode: { type: string, example: "582614" }
+      responses:
+        '200':
+          description: 已解绑
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+              example: { code: 0, message: ok, data: { unbound: true }, traceId: 7f3a2c1e9d4b }
+
+  # ───────────────────────── 4. 找回与改密 ─────────────────────────
+  /auth/password/forgot:
+    post:
+      tags: [认证]
+      summary: 发起找回（向手机/邮箱发重置验证码）
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [contact]
+              properties:
+                contact: { type: string, example: "13812345678", description: 手机号或邮箱二选一 }
+      responses:
+        '200':
+          description: 已发送（防枚举不区分是否存在）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+              example: { code: 0, message: ok, data: { expireInSeconds: 300 }, traceId: 7f3a2c1e9d4b }
+
+  /auth/password/reset:
+    post:
+      tags: [认证]
+      summary: 验证码重置密码（成功后强制下线全部会话）
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [contact, code, newPassword]
+              properties:
+                contact: { type: string, example: "wind@example.com" }
+                code: { type: string, example: "193847" }
+                newPassword: { type: string, format: password, minLength: 8, maxLength: 64 }
+      responses:
+        '200':
+          description: 重置成功，全部会话已失效
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+              example:
+                code: 0
+                message: ok
+                data: { allSessionsRevoked: true }
+                traceId: 7f3a2c1e9d4b
+
+  /auth/password/change:
+    post:
+      tags: [认证]
+      summary: 已登录状态下修改密码
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [oldPassword, newPassword]
+              properties:
+                oldPassword: { type: string, format: password }
+                newPassword: { type: string, format: password, minLength: 8, maxLength: 64 }
+      responses:
+        '200':
+          description: 修改成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+              example: { code: 0, message: ok, data: null, traceId: 7f3a2c1e9d4b }
+
+  # ───────────────────────── 5. 个人信息 ─────────────────────────
+  /me:
+    get:
+      tags: [个人信息]
+      summary: 个人信息查询（手机号/邮箱只返回掩码）
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+              example:
+                code: 0
+                message: ok
+                data:
+                  playerId: 10086
+                  nickname: 追风者
+                  avatarUrl: null
+                  phoneMasked: "138****5678"
+                  emailMasked: "w**d@example.com"
+                  openidMasked: "oXy8***890"
+                  registeredAt: "2026-11-01T09:20:00+08:00"
+                  accountStatus: active
+                traceId: 7f3a2c1e9d4b
+
+  /me/nickname:
+    patch:
+      tags: [个人信息]
+      summary: 修改昵称
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nickname]
+              properties:
+                nickname: { type: string, minLength: 2, maxLength: 16, example: "云端追风者" }
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+              example: { code: 0, message: ok, data: { nickname: "云端追风者" }, traceId: 7f3a2c1e9d4b }
+        '422':
+          description: 昵称长度或内容不合规
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrBody' }
+              example: { code: "PARAM_4004", message: "昵称需为 2—16 个字符，且不含违规内容", data: null, traceId: 7f3a2c1e9d4b }
+
+  /me/bindings:
+    get:
+      tags: [个人信息]
+      summary: 绑定方式列表
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+              example:
+                code: 0
+                message: ok
+                data:
+                  bindings:
+                    - { type: phone, masked: "138****5678", boundAt: "2026-11-01T09:20:00+08:00" }
+                    - { type: email, masked: "w**d@example.com", boundAt: "2026-11-02T14:03:00+08:00" }
+                    - { type: openid, provider: wechat, masked: "oXy8***890", boundAt: "2026-12-10T20:11:00+08:00" }
+                traceId: 7f3a2c1e9d4b
+
+  /me/bindings/email:
+    post:
+      tags: [个人信息]
+      summary: 绑定邮箱
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string, format: password }
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+              example: { code: 0, message: ok, data: { bound: true }, traceId: 7f3a2c1e9d4b }
+    delete:
+      tags: [个人信息]
+      summary: 解绑邮箱（需密码确认）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string, format: password }
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+              example: { code: 0, message: ok, data: { unbound: true }, traceId: 7f3a2c1e9d4b }
+
+  # ───────────────────────── 6. 实名 ─────────────────────────
+  /me/realname:
+    get:
+      tags: [实名]
+      summary: 实名状态查询（未认证/认证中/已认证/未成年）
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+              example:
+                code: 0
+                message: ok
+                data:
+                  status: verified
+                  maskedName: "张*"
+                  maskedIdCard: "110***********1234"
+                  verifiedAt: "2026-11-05T10:00:00+08:00"
+                traceId: 7f3a2c1e9d4b
+    post:
+      tags: [实名]
+      summary: 实名提交（姓名 + 身份证号，接口只回掩码，明文不落日志）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [realName, idCardNo]
+              properties:
+                realName: { type: string, example: "张三" }
+                idCardNo: { type: string, example: "110101199001011234" }
+      responses:
+        '200':
+          description: 提交成功（认证中）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+              example:
+                code: 0
+                message: ok
+                data:
+                  status: pending
+                  maskedName: "张*"
+                  maskedIdCard: "110***********1234"
+                traceId: 7f3a2c1e9d4b
+        '422':
+          description: 校验未通过
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrBody' }
+              example: { code: "BIZ_3005", message: "姓名或身份证号格式校验未通过", data: null, traceId: 7f3a2c1e9d4b }
+
+  # ───────────────────────── 7. 关卡进度 ─────────────────────────
+  /levels:
+    get:
+      tags: [关卡进度]
+      summary: 6 关进度列表
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+              example:
+                code: 0
+                message: ok
+                data:
+                  levels:
+                    - { levelId: "level_01", name: "教学云谷", stars: 3, bestScore: 9820, bestDurationMs: 108000, unlocked: true, ghostReplayAvailable: true }
+                    - { levelId: "level_02", name: "晨风草原", stars: 2, bestScore: 8640, bestDurationMs: 132000, unlocked: true, ghostReplayAvailable: false }
+                    - { levelId: "level_03", name: "风车峡谷", stars: 0, bestScore: null, bestDurationMs: null, unlocked: false, unlockCondition: "第 2 关（晨风草原）达到 1 星" }
+                traceId: 7f3a2c1e9d4b
+
+  /levels/{levelId}:
+    get:
+      tags: [关卡进度]
+      summary: 单关详情
+      parameters:
+        - name: levelId
+          in: path
+          required: true
+          schema: { type: string, example: "level_02" }
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+              example:
+                code: 0
+                message: ok
+                data:
+                  levelId: "level_02"
+                  name: "晨风草原"
+                  stars: 2
+                  bestScore: 8640
+                  bestDurationMs: 132000
+                  rating: "A"
+                  unlocked: true
+                  ghostReplayAvailable: false
+                traceId: 7f3a2c1e9d4b
+
+  /levels/{levelId}/thresholds:
+    get:
+      tags: [关卡进度]
+      summary: 星级阈值（基准时间 = 黄金路径时间 × 1.25；S ≤0.85 倍基准且无迫降、精准穿环率 ≥80%）
+      parameters:
+        - name: levelId
+          in: path
+          required: true
+          schema: { type: string, example: "level_02" }
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+              example:
+                code: 0
+                message: ok
+                data:
+                  goldenPathMs: 120000
+                  baseTimeMs: 150000
+                  thresholds:
+                    s: { maxDurationMs: 127500, minRingAccuracy: 0.80, noForcedLanding: true }
+                    a: { maxDurationMs: 142500 }
+                    b: { maxDurationMs: 157500 }
+                  starRule: { s: 3, a: 2, b: 1, c: 0 }
+                traceId: 7f3a2c1e9d4b
+
+  # ───────────────────────── 8. 竞速记录 ─────────────────────────
+  /race-records:
+    get:
+      tags: [竞速记录]
+      summary: 记录列表（支持关卡与时间筛选，cursor 分页）
+      parameters:
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/PageSize' }
+        - name: levelId
+          in: query
+          schema: { type: string, example: "level_02" }
+        - name: mode
+          in: query
+          schema: { type: string, enum: [single, race, timeTrial], example: single }
+        - name: dateFrom
+          in: query
+          schema: { type: string, format: date, example: "2026-11-16" }
+        - name: dateTo
+          in: query
+          schema: { type: string, format: date, example: "2026-12-16" }
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+              example:
+                code: 0
+                message: ok
+                data:
+                  items:
+                    - { raceId: 90001, levelId: "level_02", mode: single, finishRank: 1, score: 8640, durationMs: 132000, rating: "A", seed: 20261216, createdAt: "2026-12-15T20:30:00+08:00", flagged: false }
+                    - { raceId: 90002, levelId: "level_02", mode: single, finishRank: 2, score: 7910, durationMs: 138500, rating: "B", seed: 20261215, createdAt: "2026-12-14T19:12:00+08:00", flagged: false }
+                  nextCursor: "eyJ2IjoyMDAwMSwiYyI6MTIwMDB9"
+                  hasMore: true
+                traceId: 7f3a2c1e9d4b
+
+  /race-records/{raceId}:
+    get:
+      tags: [竞速记录]
+      summary: 单场详情
+      parameters:
+        - name: raceId
+          in: path
+          required: true
+          schema: { type: integer, example: 90001 }
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+              example:
+                code: 0
+                message: ok
+                data:
+                  raceId: 90001
+                  levelId: "level_02"
+                  levelName: "晨风草原"
+                  mode: single
+                  finishRank: 1
+                  score: 8640
+                  durationMs: 132000
+                  rating: "A"
+                  seed: 20261216
+                  createdAt: "2026-12-15T20:30:00+08:00"
+                  detail:
+                    stallRatio: 0.04
+                    turbulenceEntries: 1
+                    preciseRings: 5
+                    ringAccuracy: 0.83
+                    flagged: false
+                traceId: 7f3a2c1e9d4b
+
+  # ───────────────────────── 9. 战绩汇总 ─────────────────────────
+  /me/stats:
+    get:
+      tags: [战绩汇总]
+      summary: 三轨分、加权总分、评级、四维雷达、近 30 天趋势
+      parameters:
+        - name: mode
+          in: query
+          schema: { type: string, enum: [single, race], example: single, description: 切换权重：单人 0.50/0.35/0.15，竞速 0.20/0.25/0.55 }
+        - name: days
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 90, default: 30 }
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+              example:
+                code: 0
+                message: ok
+                data:
+                  summary:
+                    totalRaces: 42
+                    winRate: 0.64
+                    bestTimes:
+                      level_01: 108000
+                      level_02: 132000
+                    ratingDistribution: { S: 8, A: 15, B: 12, C: 7 }
+                  tracks:
+                    technique: 812
+                    route: 745
+                    speed: 690
+                    weights: { technique: 0.50, route: 0.35, speed: 0.15 }
+                    weightedTotal: 770
+                  radar:
+                    windReading: 82
+                    routePrecision: 76
+                    energyManagement: 88
+                    powerEfficiency: 71
+                  trend:
+                    metric: score
+                    points:
+                      - { date: "2026-11-17", value: 7200 }
+                      - { date: "2026-11-24", value: 7550 }
+                      - { date: "2026-12-01", value: 7910 }
+                traceId: 7f3a2c1e9d4b
+
+  # ───────────────────────── 10. 排行榜 ─────────────────────────
+  /leaderboard:
+    get:
+      tags: [排行榜]
+      summary: 总榜 / 赛季榜 / 好友榜（cursor 分页；读 Redis ZSET，不扫 MySQL）
+      parameters:
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/PageSize' }
+        - name: type
+          in: query
+          required: true
+          schema: { type: string, enum: [total, season, friends] }
+        - name: levelId
+          in: query
+          schema: { type: string, example: "level_02" }
+        - name: mode
+          in: query
+          schema: { type: string, enum: [race, timeTrial], example: race }
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+              example:
+                code: 0
+                message: ok
+                data:
+                  type: season
+                  season: { code: "S2026W02", name: "2026 冬季赛", remainingDays: 12, scoreClearAt: "2027-01-31T23:59:59+08:00" }
+                  items:
+                    - { finishRank: 1, playerId: 10086, nicknameMasked: "追*者", levelId: "level_02", durationMs: 125000, score: 9210, rating: "S", flagged: false }
+                    - { finishRank: 1, playerId: 10087, nicknameMasked: "云*手", levelId: "level_02", durationMs: 125000, score: 9210, rating: "S", flagged: false }
+                    - { finishRank: 3, playerId: 10088, nicknameMasked: "风*客", levelId: "level_02", durationMs: 127800, score: 9050, rating: "A", flagged: false }
+                  me: { finishRank: 24, onCurrentPage: false }
+                  nextCursor: "eyJyIjozfQ"
+                  hasMore: true
+                traceId: 7f3a2c1e9d4b
+
+  # ───────────────────────── 11. 积分账户 ─────────────────────────
+  /wallet/balance:
+    get:
+      tags: [积分账户]
+      summary: 三币余额（风币可消耗 / 赛季积分赛季末清零 / 成就点永久）
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+              example:
+                code: 0
+                message: ok
+                data:
+                  windCoin: 1280
+                  seasonScore: 3420
+                  achievementPoint: 560
+                  todayDelta: { windCoin: +120, seasonScore: +80, achievementPoint: 0 }
+                  lastChangeReason: "每日任务：完成 3 场计时挑战"
+                traceId: 7f3a2c1e9d4b
+
+  /wallet/ledger:
+    get:
+      tags: [积分账户]
+      summary: 流水（类型 + 时间筛选，cursor 分页）
+      parameters:
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/PageSize' }
+        - name: currencyType
+          in: query
+          schema: { type: string, enum: [wind_coin, season_score, achievement_point] }
+        - name: dateFrom
+          in: query
+          schema: { type: string, format: date }
+        - name: dateTo
+          in: query
+          schema: { type: string, format: date }
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+              example:
+                code: 0
+                message: ok
+                data:
+                  items:
+                    - { ledgerId: 50001, currencyType: wind_coin, delta: 120, balanceAfter: 1280, sourceType: daily_task, sourceRef: "task_20261216_01", createdAt: "2026-12-16T08:00:00+08:00" }
+                    - { ledgerId: 50000, currencyType: wind_coin, delta: -300, balanceAfter: 1160, sourceType: exchange, sourceRef: "EX20261215001", createdAt: "2026-12-15T21:40:00+08:00" }
+                  nextCursor: "eyJpZCI6NTAwMDB9"
+                  hasMore: true
+                traceId: 7f3a2c1e9d4b
+
+  # ───────────────────────── 12. 兑换 ─────────────────────────
+  /store/items:
+    get:
+      tags: [兑换]
+      summary: 商品列表（涂装与尾迹特效）
+      parameters:
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/PageSize' }
+        - name: category
+          in: query
+          schema: { type: string, enum: [paint, trail_effect] }
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+              example:
+                code: 0
+                message: ok
+                data:
+                  items:
+                    - { itemId: "paint_morning", name: "晨风涂装", category: paint, rarity: rare, windCoinPrice: 300, limited: false, inStock: true }
+                    - { itemId: "trail_gold", name: "金色风尘尾迹", category: trail_effect, rarity: epic, windCoinPrice: 800, limited: true, inStock: true }
+                  nextCursor: null
+                  hasMore: false
+                traceId: 7f3a2c1e9d4b
+
+  /store/items/{itemId}:
+    get:
+      tags: [兑换]
+      summary: 商品详情
+      parameters:
+        - name: itemId
+          in: path
+          required: true
+          schema: { type: string, example: "paint_morning" }
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+              example:
+                code: 0
+                message: ok
+                data:
+                  itemId: "paint_morning"
+                  name: "晨风涂装"
+                  category: paint
+                  rarity: rare
+                  windCoinPrice: 300
+                  limited: false
+                  inStock: true
+                  description: "晨风草原通关奖励同款翼面涂装"
+                traceId: 7f3a2c1e9d4b
+
+  /store/exchange:
+    post:
+      tags: [兑换]
+      summary: 兑换下单（请求幂等键防重复扣币；事务 + 行锁扣减）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [itemId, quantity, idempotencyKey]
+              properties:
+                itemId: { type: string, example: "paint_morning" }
+                quantity: { type: integer, minimum: 1, maximum: 99, example: 1 }
+                idempotencyKey: { type: string, maxLength: 64, example: "uuid-7f3a2c1e-9d4b-4a2e", description: 客户端生成的请求唯一键，同键重试返回首次结果 }
+      responses:
+        '201':
+          description: 兑换成功（流水与余额同一事务提交）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+              example:
+                code: 0
+                message: ok
+                data:
+                  orderNo: "EX20261216001"
+                  itemId: "paint_morning"
+                  quantity: 1
+                  windCoinCost: 300
+                  balanceAfter: 980
+                  fulfilledAt: "2026-12-16T10:55:00+08:00"
+                traceId: 7f3a2c1e9d4b
+        '409':
+          description: 幂等重放（同键返回首次结果，不重复扣币）或余额/库存不足
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrBody' }
+              examples:
+                replay:
+                  summary: 幂等重放
+                  value: { code: "BIZ_3004", message: "该请求已处理，返回首次结果", data: { orderNo: "EX20261216001", windCoinCost: 300, balanceAfter: 980 }, traceId: 7f3a2c1e9d4b }
+                insufficient:
+                  summary: 余额不足
+                  value: { code: "BIZ_3001", message: "风币余额不足，还差 220 风币", data: null, traceId: 7f3a2c1e9d4b }
+
+  /store/inventory:
+    get:
+      tags: [兑换]
+      summary: 库存查询（已拥有 / 未拥有 / 限时三组）
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+              example:
+                code: 0
+                message: ok
+                data:
+                  owned:
+                    - { itemId: "paint_morning", name: "晨风涂装", acquiredAt: "2026-11-10T12:00:00+08:00", quantity: 1 }
+                  notOwned:
+                    - { itemId: "trail_gold", name: "金色风尘尾迹", windCoinPrice: 800, limited: true }
+                  limited:
+                    - { itemId: "trail_gold", name: "金色风尘尾迹", windCoinPrice: 800, saleEndAt: "2026-12-31T23:59:59+08:00" }
+                traceId: 7f3a2c1e9d4b
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    Cursor:
+      name: cursor
+      in: query
+      schema: { type: string }
+      description: 上一页最后一条的排序键游标（base64(JSON)），首页不传
+    PageSize:
+      name: pageSize
+      in: query
+      schema: { type: integer, minimum: 10, maximum: 50, default: 20 }
+  schemas:
+    Envelope:
+      type: object
+      required: [code, message, data, traceId]
+      properties:
+        code: { type: integer, description: 0 表示成功，其余见错误码表 }
+        message: { type: string }
+        data: { description: 业务数据，失败时为 null }
+        traceId: { type: string }
+    ErrBody:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            data: { description: 失败时可为补充信息对象 }

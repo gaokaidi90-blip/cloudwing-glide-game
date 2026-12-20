@@ -1,0 +1,1015 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>云翼滑翔 - 风之航迹</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { overflow: hidden; background: #87CEEB; font-family: 'Segoe UI', sans-serif; }
+canvas { display: block; }
+
+/* HUD */
+#hud {
+  position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+  pointer-events: none; z-index: 10;
+}
+.hud-panel {
+  position: absolute; background: rgba(15,30,50,0.75);
+  border-radius: 10px; padding: 10px 14px; color: #e0e8f0;
+  backdrop-filter: blur(6px); border: 1px solid rgba(100,150,200,0.3);
+}
+#altitude-panel { top: 16px; left: 16px; width: 180px; }
+#speed-panel { top: 16px; right: 16px; width: 140px; text-align: right; }
+#wing-panel { bottom: 16px; left: 16px; width: 180px; }
+#combo-panel { top: 50%; left: 50%; transform: translate(-50%,-50%);
+  font-size: 28px; font-weight: bold; color: #FFD700; text-shadow: 0 0 12px rgba(255,215,0,0.6);
+  opacity: 0; transition: opacity 0.3s; }
+#warn-panel { bottom: 80px; left: 50%; transform: translateX(-50%);
+  color: #ff6b6b; font-size: 18px; font-weight: bold; opacity: 0; transition: opacity 0.2s; }
+.hud-label { font-size: 11px; color: #8aa; margin-bottom: 4px; text-transform: uppercase; letter-spacing: 1px; }
+.hud-value { font-size: 22px; font-weight: bold; font-family: 'Courier New', monospace; }
+.bar-bg { width: 100%; height: 8px; background: rgba(255,255,255,0.15); border-radius: 4px; margin-top: 4px; }
+.bar-fill { height: 100%; border-radius: 4px; transition: width 0.15s; }
+
+/* Start screen */
+#start-screen {
+  position: fixed; inset: 0; z-index: 100;
+  background: linear-gradient(135deg, #0a1628 0%, #1a3a5f 50%, #2a5a8f 100%);
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  color: #e0e8f0;
+}
+#start-screen h1 { font-size: 42px; margin-bottom: 8px; text-shadow: 0 0 20px rgba(100,180,255,0.5); }
+#start-screen h2 { font-size: 18px; color: #7ab; margin-bottom: 32px; }
+#start-btn {
+  padding: 14px 48px; font-size: 20px; border: 2px solid #5a9; border-radius: 30px;
+  background: rgba(90,170,150,0.2); color: #5dbaa0; cursor: pointer;
+  transition: all 0.3s; letter-spacing: 2px;
+}
+#start-btn:hover { background: rgba(90,170,150,0.4); box-shadow: 0 0 20px rgba(90,170,150,0.4); }
+.controls-hint { margin-top: 24px; font-size: 13px; color: #689; line-height: 1.8; text-align: center; }
+
+/* Settlement */
+#settle-screen {
+  position: fixed; inset: 0; z-index: 100; display: none;
+  background: rgba(5,12,25,0.92); align-items: center; justify-content: center;
+  color: #e0e8f0;
+}
+#settle-screen.show { display: flex; }
+.settle-card {
+  background: linear-gradient(135deg, rgba(20,40,70,0.95), rgba(15,30,55,0.95));
+  border: 1px solid rgba(100,150,200,0.3); border-radius: 16px;
+  padding: 36px 48px; text-align: center; min-width: 380px;
+}
+.rating-badge { font-size: 64px; font-weight: bold; margin: 8px 0; }
+.rating-S { color: #FFD700; text-shadow: 0 0 24px rgba(255,215,0,0.5); }
+.rating-A { color: #5dbaa0; text-shadow: 0 0 18px rgba(90,186,160,0.4); }
+.rating-B { color: #6ba3d6; }
+.rating-C { color: #aaa; }
+.settle-row { display: flex; justify-content: space-between; padding: 6px 0; font-size: 15px; }
+.settle-row .label { color: #89a; }
+.settle-row .value { font-family: 'Courier New', monospace; font-weight: bold; }
+.settle-btn {
+  margin-top: 20px; padding: 10px 36px; font-size: 16px; border: 1px solid #5a9;
+  border-radius: 24px; background: rgba(90,170,150,0.15); color: #5dbaa0;
+  cursor: pointer; transition: all 0.3s;
+}
+.settle-btn:hover { background: rgba(90,170,150,0.35); }
+
+/* Param panel */
+#param-panel {
+  position: fixed; top: 16px; left: 50%; transform: translateX(-50%);
+  z-index: 50; display: none; background: rgba(10,20,35,0.92);
+  border-radius: 12px; padding: 16px 20px; color: #cde;
+  border: 1px solid rgba(100,150,200,0.25); max-width: 520px;
+}
+#param-panel.show { display: block; }
+#param-panel h3 { font-size: 14px; margin-bottom: 10px; color: #7ab; }
+.param-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 20px; }
+.param-item { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.param-item label { width: 90px; color: #89a; }
+.param-item input[type="range"] { width: 100px; }
+.param-item .val { width: 40px; text-align: right; font-family: monospace; color: #5dbaa0; }
+#param-toggle {
+  position: fixed; top: 16px; left: 50%; transform: translateX(-50%);
+  z-index: 49; padding: 4px 14px; font-size: 12px; border: 1px solid #456;
+  border-radius: 16px; background: rgba(20,35,55,0.8); color: #8ab; cursor: pointer;
+}
+</style>
+</head>
+<body>
+
+<!-- Start Screen -->
+<div id="start-screen">
+  <h1>云翼滑翔</h1>
+  <h2>风之航迹 · Wind Track</h2>
+  <button id="start-btn">开始飞行</button>
+  <div class="controls-hint">
+    W / ↑ 拉升（往上飞） &nbsp; S / ↓ 俯冲（往下飞）<br>
+    A / ← 左转 &nbsp; D / → 右转<br>
+    Space 翼力推进（向上冲刺，有冷却）<br>
+    飞入金色热气流柱可自动爬升
+  </div>
+</div>
+
+<!-- HUD -->
+<div id="hud" style="display:none">
+  <div id="altitude-panel" class="hud-panel">
+    <div class="hud-label">高度 Altitude</div>
+    <div class="hud-value" id="alt-val">0 m</div>
+    <div class="bar-bg"><div class="bar-fill" id="alt-bar" style="width:100%;background:linear-gradient(90deg,#4f7,#5cf)"></div></div>
+  </div>
+  <div id="speed-panel" class="hud-panel">
+    <div class="hud-label">速度 Speed</div>
+    <div class="hud-value" id="spd-val">0 km/h</div>
+    <div class="bar-bg"><div class="bar-fill" id="spd-bar" style="width:0%;background:linear-gradient(90deg,#5af,#fa5)"></div></div>
+  </div>
+  <div id="wing-panel" class="hud-panel">
+    <div class="hud-label">翼力 Wing Force</div>
+    <div class="hud-value" id="wing-val">100%</div>
+    <div class="bar-bg"><div class="bar-fill" id="wing-bar" style="width:100%;background:linear-gradient(90deg,#fa5,#f55)"></div></div>
+  </div>
+  <div id="combo-panel" class="hud-panel">COMBO ×<span id="combo-val">0</span></div>
+  <div id="warn-panel" class="hud-panel">⚠ 湍流警告</div>
+  <div id="stall-warn" class="hud-panel" style="bottom:110px">⚠ 失速！俯冲加速</div>
+  <div id="route-hud" class="hud-panel" style="top:16px;left:50%;transform:translateX(-50%);color:#44ff88;font-size:14px">↑ 前方 · 0m</div>
+  <div id="debug-hud" class="hud-panel" style="bottom:16px;right:16px;font-size:11px;color:#8aa;line-height:1.6">朝向: 0°<br>前进: (0, 0)</div>
+</div>
+
+<!-- Param Panel -->
+<button id="param-toggle">⚙ 参数调节</button>
+<div id="param-panel">
+  <h3>手感参数调节（实时生效）</h3>
+  <div class="param-grid" id="param-grid"></div>
+</div>
+
+<!-- Settlement -->
+<div id="settle-screen">
+  <div class="settle-card">
+    <div style="font-size:14px;color:#7ab;margin-bottom:4px">飞行结算</div>
+    <div class="rating-badge" id="rating-badge">S</div>
+    <div id="settle-stars" style="font-size:20px;margin-bottom:12px;letter-spacing:4px"></div>
+    <div class="settle-row"><span class="label">用时</span><span class="value" id="settle-time">0.0s</span></div>
+    <div class="settle-row"><span class="label">穿环</span><span class="value" id="settle-rings">0</span></div>
+    <div class="settle-row"><span class="label">能量球</span><span class="value" id="settle-orbs">0</span></div>
+    <div class="settle-row"><span class="label">总分</span><span class="value" id="settle-score">0</span></div>
+    <div class="settle-row"><span class="label">读风效率</span><span class="value" id="settle-wind">0</span></div>
+    <div class="settle-row"><span class="label">路线精准</span><span class="value" id="settle-route">0</span></div>
+    <div class="settle-row"><span class="label">能量管理</span><span class="value" id="settle-energy">0</span></div>
+    <div class="settle-row"><span class="label">借力效率</span><span class="value" id="settle-boost">0</span></div>
+    <button class="settle-btn" id="restart-btn">再来一次</button>
+  </div>
+</div>
+
+<div id="error-display" style="position:fixed;bottom:0;left:0;right:0;background:#300;color:#f88;padding:10px;font:12px monospace;z-index:999;display:none;white-space:pre-wrap"></div>
+<script src="lib/three.min.js"></script>
+<script>
+window.onerror = function(msg, url, line, col, err) {
+  var el = document.getElementById('error-display');
+  el.style.display = 'block';
+  el.textContent = 'Error: ' + msg + '\nLine: ' + line + '\n' + (err && err.stack ? err.stack : '');
+};
+
+// ============================================================
+//  云翼滑翔 · 风之航迹  —  Three.js Browser Edition
+//  所有手感参数集中在 PARAMS 对象，可通过面板实时调节
+// ============================================================
+
+// ─── 可调参数 ─────────────────────────────────────────────
+const PARAMS = {
+  baseSpeed:        22,    // 基础前进速度 m/s
+  turnRate:         1.6,   // 转向灵敏度 rad/s
+  gravity:          5.0,   // 重力（降低让滑翔更持久）
+  liftCoeff:        0.42,  // 升力系数（速度→升力）
+  diveAccel:        14,    // 俯冲加速度
+  climbAccel:       10,    // 拉升加速度
+  wingBoost:        18,    // 翼力推进速度增量
+  wingLift:         22,    // 翼力上升力
+  wingCost:         30,    // 翼力消耗 %/s
+  wingCooldown:     2.0,   // 翼力冷却 s
+  drag:             0.008, // 空气阻力
+  stallSpeed:       6,     // 失速速度
+  thermalStrength:  16,    // 热气流上升强度
+  tailwindStrength: 6,    // 顺风强度
+  downzoneStrength: 10,   // 下降区强度
+  turbulence:       0.25,  // 湍流强度
+  cameraLerp:       0.06,
+  fovBase:          65,
+  fovGain:          10,
+};
+
+// ─── 游戏状态 ─────────────────────────────────────────────
+let scene, camera, renderer, clock;
+let glider, gliderGroup, capeMesh, routeArrow;
+let terrain, sky;
+let rings = [], orbs = [];
+let particles = [];
+let gameState = 'menu'; // menu | playing | settled
+let startTime = 0;
+let stats = { rings: 0, orbs: 0, combo: 0, maxCombo: 0, wingUses: 0, thermals: 0, wingForce: 100 };
+let input = { pitch: 0, yaw: 0, flap: false, mouseX: 0, mouseY: 0 };
+let keys = {};
+let wingCooldown = 0;
+let isStalling = false;
+let forcedLanding = false;
+
+// ─── 初始化场景 ───────────────────────────────────────────
+function initScene() {
+  scene = new THREE.Scene();
+  scene.fog = new THREE.Fog(0x87CEEB, 150, 600);
+
+  camera = new THREE.PerspectiveCamera(PARAMS.fovBase, innerWidth/innerHeight, 0.5, 2000);
+  camera.position.set(0, 95, -15);
+
+  renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setSize(innerWidth, innerHeight);
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.domElement.tabIndex = 0;
+  renderer.domElement.style.outline = 'none';
+  document.body.appendChild(renderer.domElement);
+  renderer.domElement.focus();
+
+  // 光照
+  const ambient = new THREE.AmbientLight(0x6080a0, 0.6);
+  scene.add(ambient);
+  const sun = new THREE.DirectionalLight(0xfff5e0, 1.2);
+  sun.position.set(100, 200, 50);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.camera.left = -200;
+  sun.shadow.camera.right = 200;
+  sun.shadow.camera.top = 200;
+  sun.shadow.camera.bottom = -200;
+  scene.add(sun);
+
+  // 天空
+  createSky();
+  // 地形
+  createTerrain();
+  // 滑翔者
+  createGlider();
+  // 风场粒子
+  createWindParticles();
+  // 关卡内容
+  createLevel();
+
+  clock = new THREE.Clock();
+}
+
+function createSky() {
+  scene.background = new THREE.Color(0x87CEEB);
+}
+
+function createTerrain() {
+  const size = 1200, segs = 100;
+  const geo = new THREE.PlaneGeometry(size, size, segs, segs);
+  geo.rotateX(-Math.PI / 2);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), z = pos.getZ(i);
+    let h = 0;
+    h += Math.sin(x * 0.006) * Math.cos(z * 0.006) * 30;
+    h += Math.sin(x * 0.015 + 1.3) * Math.cos(z * 0.013 + 0.7) * 15;
+    h += Math.sin(x * 0.04) * Math.cos(z * 0.035) * 5;
+    h += Math.sin(x * 0.1) * Math.cos(z * 0.08) * 1.5;
+    h = Math.max(0, h);
+    pos.setY(i, h);
+  }
+  geo.computeVertexNormals();
+  // 顶点着色 — 草地→山地→雪峰渐变
+  const colors = [];
+  const cLow = new THREE.Color(0x6ba84a), cMid = new THREE.Color(0x8a9a5a);
+  const cHigh = new THREE.Color(0xc0b8a0), cPeak = new THREE.Color(0xf0f0f5);
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i);
+    let c;
+    if (y < 5) c = cLow.clone();
+    else if (y < 15) c = cMid.clone().lerp(cHigh, (y - 5) / 10);
+    else if (y < 30) c = cHigh.clone().lerp(cPeak, (y - 15) / 15);
+    else c = cPeak.clone();
+    colors.push(c.r, c.g, c.b);
+  }
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0.0, flatShading: true });
+  terrain = new THREE.Mesh(geo, mat);
+  terrain.receiveShadow = true;
+  scene.add(terrain);
+}
+
+function createGlider() {
+  gliderGroup = new THREE.Group();
+
+  const bodyMat = new THREE.MeshStandardMaterial({ color: 0xf0f0f5, roughness: 0.3, metalness: 0.4 });
+  const wingMat = new THREE.MeshStandardMaterial({ color: 0x2a5a8e, roughness: 0.4, metalness: 0.3 });
+  const accentMat = new THREE.MeshStandardMaterial({ color: 0xe8a030, roughness: 0.3, metalness: 0.5 });
+  const capeMat = new THREE.MeshStandardMaterial({ color: 0x1a3a6e, side: THREE.DoubleSide, roughness: 0.6 });
+
+  // 机身 — 沿 Z 轴流线型（机头朝 +Z）
+  const bodySegs = [
+    { r: 0.22, len: 0.35, z: 1.15 },
+    { r: 0.32, len: 0.55, z: 0.65 },
+    { r: 0.28, len: 0.45, z: 0.05 },
+    { r: 0.18, len: 0.35, z: -0.45 },
+  ];
+  bodySegs.forEach(s => {
+    const g = new THREE.CylinderGeometry(s.r, s.r * 0.9, s.len, 12);
+    const m = new THREE.Mesh(g, bodyMat);
+    m.rotation.x = Math.PI / 2; // 圆柱默认沿 Y，旋转到沿 Z
+    m.position.z = s.z;
+    m.castShadow = true;
+    gliderGroup.add(m);
+  });
+  // 机头锥（朝 +Z）
+  const noseGeo = new THREE.ConeGeometry(0.22, 0.28, 12);
+  const nose = new THREE.Mesh(noseGeo, bodyMat);
+  nose.rotation.x = Math.PI / 2; // 锥默认朝 +Y，旋转到朝 +Z
+  nose.position.z = 1.48;
+  nose.castShadow = true;
+  gliderGroup.add(nose);
+
+  // 主翼 — 沿 X 轴展开（左右翼）
+  const wingGeo = new THREE.BoxGeometry(0.5, 0.06, 3.0);
+  const wingL = new THREE.Mesh(wingGeo, wingMat);
+  wingL.position.set(-1.75, 0.04, 0);
+  wingL.castShadow = true;
+  gliderGroup.add(wingL);
+  const wingR = wingL.clone();
+  wingR.position.x = 1.75;
+  gliderGroup.add(wingR);
+
+  // 翼尖装饰条
+  const tipGeo = new THREE.BoxGeometry(0.4, 0.1, 0.05);
+  const tipL = new THREE.Mesh(tipGeo, accentMat);
+  tipL.position.set(-3.4, 0.04, 0);
+  gliderGroup.add(tipL);
+  const tipR = tipL.clone();
+  tipR.position.x = 3.4;
+  gliderGroup.add(tipR);
+
+  // 尾翼 — 水平 + 垂直（在 -Z 端）
+  const hTailGeo = new THREE.BoxGeometry(0.3, 0.03, 0.45);
+  const hTail = new THREE.Mesh(hTailGeo, wingMat);
+  hTail.position.set(0, 0.04, -0.55);
+  hTail.castShadow = true;
+  gliderGroup.add(hTail);
+  const vTailGeo = new THREE.BoxGeometry(0.03, 0.3, 0.45);
+  const vTail = new THREE.Mesh(vTailGeo, wingMat);
+  vTail.position.set(0, 0.18, -0.55);
+  vTail.castShadow = true;
+  gliderGroup.add(vTail);
+
+  // 披风 — 顶点扰动模拟布飘
+  const capeGeo = new THREE.PlaneGeometry(1.6, 1.2, 6, 4);
+  const cpos = capeGeo.attributes.position;
+  for (let i = 0; i < cpos.count; i++) {
+    const x = cpos.getX(i), y = cpos.getY(i);
+    cpos.setZ(i, Math.sin(x * 2 + y * 3) * 0.06);
+  }
+  capeGeo.computeVertexNormals();
+  capeMesh = new THREE.Mesh(capeGeo, capeMat);
+  capeMesh.position.set(0, -0.12, -0.1);
+  capeMesh.rotation.x = 0.4;
+  gliderGroup.add(capeMesh);
+
+  gliderGroup.position.set(0, 90, 0);
+  scene.add(gliderGroup);
+
+  // 路线指引箭头
+  routeArrow = new THREE.ArrowHelper(
+    new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 98, 0),
+    5, 0x44ff88, 1.5, 1.0
+  );
+  routeArrow.visible = false;
+  scene.add(routeArrow);
+}
+
+function createWindParticles() {
+  // 热气流粒子（金色）
+  for (let i = 0; i < 60; i++) {
+    const geo = new THREE.SphereGeometry(0.3 + Math.random() * 0.4, 6, 6);
+    const mat = new THREE.MeshBasicMaterial({ color: 0xffaa33, transparent: true, opacity: 0.5 });
+    const p = new THREE.Mesh(geo, mat);
+    p.userData = { type: 'thermal', baseY: 0, speed: 2 + Math.random() * 3, phase: Math.random() * Math.PI * 2 };
+    p.visible = false;
+    scene.add(p);
+    particles.push(p);
+  }
+  // 顺风粒子（蓝色流线）
+  for (let i = 0; i < 40; i++) {
+    const geo = new THREE.SphereGeometry(0.2, 4, 4);
+    const mat = new THREE.MeshBasicMaterial({ color: 0x44aaff, transparent: true, opacity: 0.4 });
+    const p = new THREE.Mesh(geo, mat);
+    p.userData = { type: 'tailwind', baseY: 0, speed: 5 + Math.random() * 4, phase: Math.random() * Math.PI * 2 };
+    p.visible = false;
+    scene.add(p);
+    particles.push(p);
+  }
+  // 湍流粒子（暗色）
+  for (let i = 0; i < 30; i++) {
+    const geo = new THREE.SphereGeometry(0.5 + Math.random() * 0.5, 6, 6);
+    const mat = new THREE.MeshBasicMaterial({ color: 0x554433, transparent: true, opacity: 0.4 });
+    const p = new THREE.Mesh(geo, mat);
+    p.userData = { type: 'turbulence', baseY: 0, speed: 1 + Math.random() * 2, phase: Math.random() * Math.PI * 2 };
+    p.visible = false;
+    scene.add(p);
+    particles.push(p);
+  }
+}
+
+// ─── 关卡内容 ─────────────────────────────────────────────
+function createLevel() {
+  // 穿环路径
+  const ringPositions = [
+    [0, 70, 40], [15, 65, 80], [30, 60, 120], [20, 55, 160],
+    [0, 50, 200], [-20, 48, 240], [-35, 45, 280], [-30, 42, 320],
+    [-10, 40, 360], [10, 38, 400], [25, 36, 440], [15, 35, 480],
+    [-5, 34, 520], [-25, 33, 560], [-30, 32, 600], [-15, 31, 640],
+    [5, 30, 680], [20, 29, 720], [10, 28, 760], [-10, 27, 800],
+  ];
+  ringPositions.forEach((pos, i) => {
+    const ring = createRing(pos[0], pos[1], pos[2], i);
+    rings.push(ring);
+    scene.add(ring.mesh);
+  });
+
+  // 能量球
+  const orbPositions = [
+    [8, 68, 55], [22, 58, 100], [-15, 50, 220], [5, 42, 380],
+    [-20, 36, 500], [15, 30, 650], [-5, 28, 750],
+  ];
+  orbPositions.forEach(pos => {
+    const orb = createOrb(pos[0], pos[1], pos[2]);
+    orbs.push(orb);
+    scene.add(orb.mesh);
+  });
+
+  // 设置热气流位置
+  const thermalPositions = [[10, 0, 60], [-10, 0, 180], [5, 0, 350], [-15, 0, 500], [10, 0, 650]];
+  thermalPositions.forEach(p => {
+    for (const part of particles) {
+      if (part.userData.type === 'thermal') {
+        part.userData.thermalX = p[0];
+        part.userData.thermalZ = p[2];
+        part.userData.thermalRadius = 15;
+      }
+    }
+  });
+  // 顺风区
+  const tailwindZones = [{ x: 0, z: 100, w: 40, d: 40 }, { x: 0, z: 400, w: 50, d: 50 }];
+  for (const part of particles) {
+    if (part.userData.type === 'tailwind') {
+      part.userData.zoneIdx = Math.floor(Math.random() * tailwindZones.length);
+    }
+  }
+  // 湍流区
+  const turbZones = [{ x: -20, z: 250, r: 20 }, { x: 15, z: 550, r: 18 }];
+  for (const part of particles) {
+    if (part.userData.type === 'turbulence') {
+      part.userData.zoneIdx = Math.floor(Math.random() * turbZones.length);
+    }
+  }
+}
+
+function createRing(x, y, z, index) {
+  const geo = new THREE.TorusGeometry(4, 0.4, 8, 24);
+  const color = index % 3 === 0 ? 0xffdd44 : index % 3 === 1 ? 0x44ddff : 0xff8844;
+  const mat = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.4, roughness: 0.3 });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.set(x, y, z);
+  mesh.rotation.y = Math.PI / 2;
+  mesh.castShadow = true;
+  return { mesh, passed: false, index, x, y, z };
+}
+
+function createOrb(x, y, z) {
+  const geo = new THREE.SphereGeometry(1.2, 12, 12);
+  const mat = new THREE.MeshStandardMaterial({ color: 0x66ff99, emissive: 0x44dd66, emissiveIntensity: 0.6, roughness: 0.2, metalness: 0.5 });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.set(x, y, z);
+  mesh.castShadow = true;
+  return { mesh, collected: false, x, y, z };
+}
+
+// ─── 物理系统 ─────────────────────────────────────────────
+const velocity = new THREE.Vector3(0, 0, PARAMS.baseSpeed);
+const gliderPos = new THREE.Vector3(0, 90, 0);
+const gliderRot = { pitch: 0, yaw: 0, roll: 0 };
+
+function updatePhysics(dt) {
+  if (gameState !== 'playing' || forcedLanding) return;
+
+  // 输入 — W/↑ 往上飞，S/↓ 往下飞
+  const pitchInput = (keys['KeyW'] || keys['ArrowUp'] ? 1 : 0) - (keys['KeyS'] || keys['ArrowDown'] ? 1 : 0);
+  // 注意：Three.js 右手坐标系，相机朝+Z看时+X在左，所以D要减yaw
+  const yawInput = (keys['KeyA'] || keys['ArrowLeft'] ? 1 : 0) - (keys['KeyD'] || keys['ArrowRight'] ? 1 : 0);
+
+  // 转向 — A左 D右
+  gliderRot.yaw += yawInput * PARAMS.turnRate * dt;
+
+  // 翼力
+  let wingBoost = 0, wingLiftForce = 0;
+  if (keys['Space'] && stats.wingForce > 0 && wingCooldown <= 0) {
+    wingBoost = PARAMS.wingBoost;
+    wingLiftForce = PARAMS.wingLift;
+    stats.wingForce = Math.max(0, stats.wingForce - PARAMS.wingCost * dt);
+    stats.wingUses++;
+    if (stats.wingForce <= 0) wingCooldown = PARAMS.wingCooldown;
+  }
+  wingCooldown = Math.max(0, wingCooldown - dt);
+  if (!keys['Space'] && wingCooldown <= 0) {
+    stats.wingForce = Math.min(100, stats.wingForce + 15 * dt);
+  }
+
+  // 前进方向 & 速度
+  const forward = new THREE.Vector3(Math.sin(gliderRot.yaw), 0, Math.cos(gliderRot.yaw));
+  const speed = PARAMS.baseSpeed + wingBoost;
+  velocity.x = forward.x * speed;
+  velocity.z = forward.z * speed;
+
+  // S键拉升 → 向上加速
+  if (pitchInput > 0) {
+    velocity.y += PARAMS.climbAccel * dt;
+  } else if (pitchInput < 0) {
+    // W键俯冲 → 向下加速
+    velocity.y -= PARAMS.diveAccel * dt;
+  }
+
+  // 升力 — 速度越快升力越大
+  const horizSpeed = Math.sqrt(velocity.x * velocity.x + velocity.z * velocity.z);
+  const lift = horizSpeed * PARAMS.liftCoeff * 0.5;
+  velocity.y += lift * dt;
+
+  // 翼力上升
+  velocity.y += wingLiftForce * dt;
+
+  // 重力
+  velocity.y -= PARAMS.gravity * dt;
+
+  // 失速
+  isStalling = horizSpeed < PARAMS.stallSpeed;
+  if (isStalling) {
+    velocity.y -= 6 * dt;
+  }
+
+  // 空气阻力
+  velocity.multiplyScalar(1 - PARAMS.drag);
+
+  // 风场
+  applyWindField(dt);
+
+  // 位移
+  gliderPos.addScaledVector(velocity, dt);
+
+  // 地形碰撞
+  const terrainH = getTerrainHeight(gliderPos.x, gliderPos.z);
+  if (gliderPos.y < terrainH + 3) {
+    gliderPos.y = terrainH + 3;
+    if (velocity.y < -5) {
+      forcedLanding = true;
+      settleGame();
+    }
+    velocity.y = Math.max(0, velocity.y * 0.3);
+  }
+
+  // 更新滑翔者
+  gliderGroup.position.copy(gliderPos);
+  gliderGroup.rotation.y = gliderRot.yaw;
+  gliderGroup.rotation.x = -pitchInput * 0.35;
+  gliderGroup.rotation.z = yawInput * 0.45;
+
+  // 披风飘动
+  if (capeMesh) {
+    capeMesh.rotation.x = 0.3 + Math.sin(clock.elapsedTime * 4) * 0.1;
+    capeMesh.rotation.z = Math.sin(clock.elapsedTime * 3) * 0.05;
+  }
+}
+
+function getTerrainHeight(x, z) {
+  let h = 0;
+  h += Math.sin(x * 0.006) * Math.cos(z * 0.006) * 30;
+  h += Math.sin(x * 0.015 + 1.3) * Math.cos(z * 0.013 + 0.7) * 15;
+  h += Math.sin(x * 0.04) * Math.cos(z * 0.035) * 5;
+  h += Math.sin(x * 0.1) * Math.cos(z * 0.08) * 1.5;
+  return Math.max(0, h);
+}
+
+function applyWindField(dt) {
+  let inTurb = false;
+  // 热气流
+  const thermalPositions = [[10, 60], [-10, 180], [5, 350], [-15, 500], [10, 650]];
+  for (const [tx, tz] of thermalPositions) {
+    const dx = gliderPos.x - tx, dz = gliderPos.z - tz;
+    const dist = Math.sqrt(dx * dx + dz * dz);
+    if (dist < 18) {
+      velocity.y += PARAMS.thermalStrength * (1 - dist / 18) * dt;
+      stats.thermals++;
+    }
+  }
+  // 顺风
+  const tailwindZones = [{ x: 0, z: 100, w: 40, d: 40 }, { x: 0, z: 400, w: 50, d: 50 }];
+  for (const zone of tailwindZones) {
+    if (Math.abs(gliderPos.x - zone.x) < zone.w / 2 && Math.abs(gliderPos.z - zone.z) < zone.d / 2) {
+      velocity.z += PARAMS.tailwindStrength * dt;
+    }
+  }
+  // 下降区
+  const downZones = [{ x: -20, z: 250, r: 20 }, { x: 15, z: 550, r: 18 }];
+  for (const dz of downZones) {
+    const dx = gliderPos.x - dz.x, ddz = gliderPos.z - dz.z;
+    const dist = Math.sqrt(dx * dx + ddz * ddz);
+    if (dist < dz.r) {
+      velocity.y -= PARAMS.downzoneStrength * (1 - dist / dz.r) * dt;
+    }
+  }
+  // 湍流
+  const turbZones = [{ x: -20, z: 250, r: 20 }, { x: 15, z: 550, r: 18 }];
+  for (const tz of turbZones) {
+    const dx = gliderPos.x - tz.x, ddz = gliderPos.z - tz.z;
+    const dist = Math.sqrt(dx * dx + ddz * ddz);
+    if (dist < tz.r) {
+      const intensity = PARAMS.turbulence * (1 - dist / tz.r);
+      velocity.x += (Math.random() - 0.5) * intensity * 12 * dt;
+      velocity.z += (Math.random() - 0.5) * intensity * 12 * dt;
+      velocity.y += (Math.random() - 0.5) * intensity * 6 * dt;
+      inTurb = true;
+    }
+  }
+  showWarning(inTurb);
+  showStall(isStalling);
+}
+
+// ─── 碰撞检测 ─────────────────────────────────────────────
+function checkCollisions() {
+  if (gameState !== 'playing') return;
+
+  // 穿环
+  for (const ring of rings) {
+    if (ring.passed) continue;
+    const dx = gliderPos.x - ring.x;
+    const dy = gliderPos.y - ring.y;
+    const dz = gliderPos.z - ring.z;
+    const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    if (dist < 5) {
+      ring.passed = true;
+      ring.mesh.visible = false;
+      stats.rings++;
+      stats.combo++;
+      stats.maxCombo = Math.max(stats.maxCombo, stats.combo);
+      showCombo();
+    }
+  }
+
+  // 能量球
+  for (const orb of orbs) {
+    if (orb.collected) continue;
+    const dx = gliderPos.x - orb.x;
+    const dy = gliderPos.y - orb.y;
+    const dz = gliderPos.z - orb.z;
+    const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    if (dist < 3) {
+      orb.collected = true;
+      orb.mesh.visible = false;
+      stats.orbs++;
+      stats.wingForce = Math.min(100, stats.wingForce + 30);
+    }
+  }
+
+  // 全部穿完 → 结算
+  if (stats.rings >= rings.length) {
+    settleGame();
+  }
+}
+
+// ─── 粒子更新 ─────────────────────────────────────────────
+function updateParticles(dt) {
+  const t = clock.elapsedTime;
+  for (const p of particles) {
+    const ud = p.userData;
+    if (ud.type === 'thermal') {
+      if (ud.thermalX !== undefined) {
+        const dx = gliderPos.x - ud.thermalX;
+        const dz = gliderPos.z - ud.thermalZ;
+        const dist = Math.sqrt(dx * dx + dz * dz);
+        if (dist < 50) {
+          p.visible = true;
+          const angle = ud.phase + t * ud.speed * 0.5;
+          p.position.set(
+            ud.thermalX + Math.cos(angle) * (ud.thermalRadius * (0.3 + Math.sin(t + ud.phase) * 0.2)),
+            getTerrainHeight(ud.thermalX, ud.thermalZ) + ((t * ud.speed * 5) % 50),
+            ud.thermalZ + Math.sin(angle) * (ud.thermalRadius * 0.3)
+          );
+          p.material.opacity = 0.5 * (1 - (p.position.y - getTerrainHeight(ud.thermalX, ud.thermalZ)) / 50);
+        } else {
+          p.visible = false;
+        }
+      }
+    } else if (ud.type === 'tailwind') {
+      const zones = [{ x: 0, z: 100, w: 40, d: 40 }, { x: 0, z: 400, w: 50, d: 50 }];
+      const zone = zones[ud.zoneIdx];
+      if (zone) {
+        const dx = gliderPos.x - zone.x;
+        const dz = gliderPos.z - zone.z;
+        if (Math.abs(dx) < zone.w && Math.abs(dz) < zone.d + 50) {
+          p.visible = true;
+          p.position.set(
+            zone.x + (Math.random() - 0.5) * zone.w,
+            gliderPos.y + (Math.random() - 0.5) * 20,
+            zone.z - 50 + ((t * ud.speed * 20 + ud.phase * 20) % 100)
+          );
+        } else {
+          p.visible = false;
+        }
+      }
+    } else if (ud.type === 'turbulence') {
+      const zones = [{ x: -20, z: 250, r: 20 }, { x: 15, z: 550, r: 18 }];
+      const zone = zones[ud.zoneIdx];
+      if (zone) {
+        const dx = gliderPos.x - zone.x;
+        const dz = gliderPos.z - zone.z;
+        const dist = Math.sqrt(dx * dx + dz * dz);
+        if (dist < zone.r + 10) {
+          p.visible = true;
+          const angle = ud.phase + t * ud.speed;
+          p.position.set(
+            zone.x + Math.cos(angle) * zone.r * (0.5 + Math.sin(t * 2 + ud.phase) * 0.3),
+            gliderPos.y + Math.sin(angle * 2) * 5,
+            zone.z + Math.sin(angle) * zone.r * (0.5 + Math.cos(t * 2 + ud.phase) * 0.3)
+          );
+        } else {
+          p.visible = false;
+        }
+      }
+    }
+  }
+}
+
+// ─── 相机跟随 ─────────────────────────────────────────────
+function updateCamera(dt) {
+  // 第三人称跟随
+  const behind = new THREE.Vector3(
+    -Math.sin(gliderRot.yaw) * 12,
+    6,
+    -Math.cos(gliderRot.yaw) * 12
+  );
+  const targetPos = gliderPos.clone().add(behind);
+  camera.position.lerp(targetPos, PARAMS.cameraLerp);
+
+  // 看向滑翔者前方
+  const lookTarget = gliderPos.clone().add(new THREE.Vector3(
+    Math.sin(gliderRot.yaw) * 10,
+    0,
+    Math.cos(gliderRot.yaw) * 10
+  ));
+  camera.lookAt(lookTarget);
+
+  // 动态 FOV
+  const horizSpeed = Math.sqrt(velocity.x * velocity.x + velocity.z * velocity.z);
+  const targetFov = PARAMS.fovBase + (horizSpeed / PARAMS.baseSpeed) * PARAMS.fovGain;
+  camera.fov += (targetFov - camera.fov) * 0.05;
+  camera.updateProjectionMatrix();
+
+  // 相机抖动（湍流时）
+  if (document.getElementById('warn-panel').style.opacity > 0) {
+    camera.position.x += (Math.random() - 0.5) * 0.3;
+    camera.position.y += (Math.random() - 0.5) * 0.2;
+  }
+}
+
+// ─── HUD 更新 ─────────────────────────────────────────────
+function updateHUD() {
+  if (gameState !== 'playing') return;
+  const terrainH = getTerrainHeight(gliderPos.x, gliderPos.z);
+  const altAboveGround = gliderPos.y - terrainH;
+  document.getElementById('alt-val').textContent = Math.round(altAboveGround) + ' m';
+  document.getElementById('alt-bar').style.width = Math.min(100, (altAboveGround / 100) * 100) + '%';
+
+  const horizSpeed = Math.sqrt(velocity.x * velocity.x + velocity.z * velocity.z);
+  const totalSpeed = Math.sqrt(velocity.x * velocity.x + velocity.y * velocity.y + velocity.z * velocity.z);
+  document.getElementById('spd-val').textContent = Math.round(totalSpeed * 3.6) + ' km/h';
+  document.getElementById('spd-bar').style.width = Math.min(100, (totalSpeed / 35) * 100) + '%';
+
+  document.getElementById('wing-val').textContent = Math.round(stats.wingForce) + '%';
+  document.getElementById('wing-bar').style.width = stats.wingForce + '%';
+  if (wingCooldown > 0) {
+    document.getElementById('wing-bar').style.background = '#555';
+  } else {
+    document.getElementById('wing-bar').style.background = 'linear-gradient(90deg,#fa5,#f55)';
+  }
+
+  // 调试 HUD
+  const dbgEl = document.getElementById('debug-hud');
+  if (dbgEl) {
+    const deg = (gliderRot.yaw * 180 / Math.PI);
+    const fx = Math.sin(gliderRot.yaw) * PARAMS.baseSpeed;
+    const fz = Math.cos(gliderRot.yaw) * PARAMS.baseSpeed;
+    dbgEl.innerHTML = '朝向: ' + deg.toFixed(0) + '°<br>前进: (' + fx.toFixed(1) + ', ' + fz.toFixed(1) + ')';
+  }
+}
+
+let comboTimeout = null;
+function showCombo() {
+  const el = document.getElementById('combo-panel');
+  document.getElementById('combo-val').textContent = stats.combo;
+  el.style.opacity = '1';
+  clearTimeout(comboTimeout);
+  comboTimeout = setTimeout(() => { el.style.opacity = '0'; }, 1500);
+}
+
+let warnTimeout = null;
+function showWarning(show) {
+  const el = document.getElementById('warn-panel');
+  if (show) {
+    el.style.opacity = '1';
+    clearTimeout(warnTimeout);
+    warnTimeout = setTimeout(() => { el.style.opacity = '0'; }, 400);
+  }
+}
+let stallTimeout = null;
+function showStall(show) {
+  const el = document.getElementById('stall-warn');
+  if (show) {
+    el.style.opacity = '1';
+    clearTimeout(stallTimeout);
+    stallTimeout = setTimeout(() => { el.style.opacity = '0'; }, 600);
+  }
+}
+
+// ─── 结算 ─────────────────────────────────────────────────
+function settleGame() {
+  gameState = 'settled';
+  if (routeArrow) routeArrow.visible = false;
+  const elapsed = (Date.now() - startTime) / 1000;
+  const goldenTime = rings.length * 5; // 基准时间
+  const baseTime = goldenTime * 1.25;
+
+  // 评级
+  let rating, stars, ratingClass;
+  if (elapsed <= goldenTime) { rating = 'S'; stars = 3; ratingClass = 'rating-S'; }
+  else if (elapsed <= baseTime) { rating = 'A'; stars = 2; ratingClass = 'rating-A'; }
+  else if (elapsed <= baseTime * 1.5) { rating = 'B'; stars = 1; ratingClass = 'rating-B'; }
+  else { rating = 'C'; stars = 0; ratingClass = 'rating-C'; }
+
+  // 四维雷达
+  const windEff = Math.min(100, Math.round((stats.thermals / Math.max(1, elapsed)) * 200));
+  const routeAcc = Math.round((stats.rings / rings.length) * 100);
+  const energyMgmt = Math.round((stats.wingUses > 0 ? (stats.orbs * 30 / stats.wingUses) : 50) * 2);
+  const boostEff = Math.round((stats.maxCombo / rings.length) * 100);
+
+  const totalScore = stats.rings * 100 + stats.orbs * 50 + stats.maxCombo * 20 + Math.max(0, Math.round((baseTime - elapsed) * 10));
+
+  document.getElementById('rating-badge').textContent = rating;
+  document.getElementById('rating-badge').className = 'rating-badge ' + ratingClass;
+  document.getElementById('settle-stars').textContent = '★'.repeat(stars) + '☆'.repeat(3 - stars);
+  document.getElementById('settle-time').textContent = elapsed.toFixed(1) + 's';
+  document.getElementById('settle-rings').textContent = stats.rings + ' / ' + rings.length;
+  document.getElementById('settle-orbs').textContent = stats.orbs;
+  document.getElementById('settle-score').textContent = totalScore;
+  document.getElementById('settle-wind').textContent = windEff;
+  document.getElementById('settle-route').textContent = routeAcc;
+  document.getElementById('settle-energy').textContent = Math.min(100, energyMgmt);
+  document.getElementById('settle-boost').textContent = boostEff;
+
+  document.getElementById('settle-screen').classList.add('show');
+}
+
+// ─── 重置 ─────────────────────────────────────────────────
+function resetGame() {
+  gliderPos.set(0, 90, 0);
+  gliderRot.yaw = 0; gliderRot.pitch = 0; gliderRot.roll = 0;
+  velocity.set(0, 0, PARAMS.baseSpeed);
+  stats = { rings: 0, orbs: 0, combo: 0, maxCombo: 0, wingUses: 0, thermals: 0, wingForce: 100 };
+  wingCooldown = 0;
+  forcedLanding = false;
+  isStalling = false;
+  rings.forEach(r => { r.passed = false; r.mesh.visible = true; });
+  orbs.forEach(o => { o.collected = false; o.mesh.visible = true; });
+  document.getElementById('settle-screen').classList.remove('show');
+  document.getElementById('hud').style.display = 'block';
+  gameState = 'playing';
+  startTime = Date.now();
+}
+
+// ─── 输入 ─────────────────────────────────────────────────
+addEventListener('keydown', e => {
+  keys[e.code] = true;
+  if (e.code === 'Space') e.preventDefault();
+});
+addEventListener('keyup', e => { keys[e.code] = false; });
+
+addEventListener('mousemove', e => {
+  input.mouseX = (e.clientX / innerWidth) * 2 - 1;
+  input.mouseY = -(e.clientY / innerHeight) * 2 + 1;
+});
+
+function updateInput() {
+  // 键盘直接读取，无需中间层
+  // 鼠标控制已移除，避免干扰键盘输入
+}
+
+// ─── 参数面板 ─────────────────────────────────────────────
+function buildParamPanel() {
+  const grid = document.getElementById('param-grid');
+  const items = [
+    ['baseSpeed','基础速度',10,50,1], ['turnRate','转向灵敏度',0.5,4,0.1],
+    ['gravity','重力',2,15,0.5], ['liftCoeff','升力系数',0.1,1.0,0.05],
+    ['diveAccel','俯冲加速',5,30,1], ['climbAccel','拉升加速',3,25,1],
+    ['wingBoost','翼力推进',5,40,1], ['wingLift','翼力上升',5,40,1],
+    ['wingCost','翼力消耗',10,60,1], ['wingCooldown','翼力冷却',0.5,5,0.5],
+    ['thermalStrength','热气流',5,30,1], ['turbulence','湍流强度',0.05,0.8,0.05],
+    ['cameraLerp','相机平滑',0.02,0.2,0.01], ['fovGain','FOV增益',0,25,1],
+  ];
+  grid.innerHTML = '';
+  items.forEach(([key, label, min, max, step]) => {
+    const div = document.createElement('div');
+    div.className = 'param-item';
+    div.innerHTML = `<label>${label}</label><input type="range" min="${min}" max="${max}" step="${step}" value="${PARAMS[key]}" data-key="${key}"><span class="val">${PARAMS[key]}</span>`;
+    grid.appendChild(div);
+    const range = div.querySelector('input');
+    const val = div.querySelector('.val');
+    range.addEventListener('input', () => {
+      PARAMS[key] = parseFloat(range.value);
+      val.textContent = PARAMS[key];
+    });
+  });
+}
+
+// ─── 路线指引 ─────────────────────────────────────────────
+function updateRouteArrow() {
+  if (gameState !== 'playing' || !routeArrow) return;
+  const next = rings.find(r => !r.passed);
+  if (!next) { routeArrow.visible = false; return; }
+  routeArrow.visible = true;
+  // 箭头位置：滑翔者上方 8m
+  routeArrow.position.set(gliderPos.x, gliderPos.y + 8, gliderPos.z);
+  // 箭头朝向下一个环
+  const dir = new THREE.Vector3(next.x - gliderPos.x, next.y - gliderPos.y, next.z - gliderPos.z).normalize();
+  routeArrow.setDirection(dir);
+  // 距离 HUD
+  const hudEl = document.getElementById('route-hud');
+  if (hudEl) {
+    const dx = next.x - gliderPos.x;
+    const dz = next.z - gliderPos.z;
+    const dist = Math.sqrt(dx*dx + dz*dz);
+    const angle = Math.atan2(dx, dz) - gliderRot.yaw;
+    let dirText = '';
+    const deg = ((angle * 180 / Math.PI) % 360 + 360) % 360;
+    if (deg < 45 || deg >= 315) dirText = '↑ 前方';
+    else if (deg < 135) dirText = '→ 右转';
+    else if (deg < 225) dirText = '↓ 回头';
+    else dirText = '← 左转';
+    hudEl.textContent = dirText + ' · ' + Math.round(dist) + 'm';
+  }
+}
+
+// ─── 主循环 ───────────────────────────────────────────────
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+
+  if (gameState === 'playing') {
+    updateInput();
+    updatePhysics(dt);
+    checkCollisions();
+    updateCamera(dt);
+    updateHUD();
+  }
+  updateParticles(dt);
+  updateRouteArrow();
+
+  // 环旋转
+  rings.forEach(r => { if (!r.passed) r.mesh.rotation.x += dt * 1.5; });
+  // 能量球浮动
+  orbs.forEach(o => { if (!o.collected) { o.mesh.position.y = o.y + Math.sin(clock.elapsedTime * 2 + o.x) * 0.5; o.mesh.rotation.y += dt; } });
+
+  renderer.render(scene, camera);
+}
+
+// ─── 启动 ─────────────────────────────────────────────────
+function start() {
+  try { initScene(); } catch(e) { console.error('initScene error:', e); }
+  buildParamPanel();
+  try { animate(); } catch(e) { console.error('animate error:', e); }
+
+  document.getElementById('start-btn').addEventListener('click', () => {
+    document.getElementById('start-screen').style.display = 'none';
+    resetGame();
+  });
+  document.getElementById('restart-btn').addEventListener('click', () => {
+    resetGame();
+  });
+  document.getElementById('param-toggle').addEventListener('click', () => {
+    document.getElementById('param-panel').classList.toggle('show');
+  });
+  addEventListener('resize', () => {
+    camera.aspect = innerWidth / innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(innerWidth, innerHeight);
+  });
+}
+
+start();
+</script>
+</body>
+</html>

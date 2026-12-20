@@ -1,0 +1,109 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ============================================================
+   主题 token —— 深蓝到冷白的低饱和渐变意象（高空 / 云海 / 风的流线）
+   主色 #1F3A5F · 强调 #3E6B9E · 警示 #C0504D · 成功 #4F7A5B
+   深浅色各一套，组件一律引用变量，禁止硬编码色值
+   ============================================================ */
+:root {
+  /* 浅色：冷白云面 */
+  --color-bg: #F2F6FA;
+  --color-surface: #FFFFFF;
+  --color-surface-2: #E9F0F7;
+  --color-border: #D5DEE8;
+  --color-fg: #1F3A5F;
+  --color-fg-muted: #5B7291;
+  --color-primary: #1F3A5F;
+  --color-accent: #3E6B9E;
+  --color-warning: #C0504D;
+  --color-success: #4F7A5B;
+  --color-series: #8FB3D9;
+
+  /* 字号 */
+  --font-size-xs: 12px;
+  --font-size-sm: 13px;
+  --font-size-base: 15px;
+  --font-size-md: 17px;
+  --font-size-lg: 20px;
+  --font-size-xl: 26px;
+  --font-size-2xl: 34px;
+
+  /* 间距（4px 基准） */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+
+  /* 圆角 */
+  --radius-card: 12px;
+  --radius-pill: 999px;
+
+  /* 阴影：极轻，无玻璃拟态 */
+  --shadow-card: 0 1px 2px rgb(31 58 95 / 0.06), 0 4px 12px rgb(31 58 95 / 0.05);
+
+  --gradient-hero:
+    linear-gradient(180deg, #1F3A5F 0%, #3E6B9E 55%, #F2F6FA 100%);
+}
+
+.dark {
+  /* 深色：夜空云海 */
+  --color-bg: #101B2C;
+  --color-surface: #182741;
+  --color-surface-2: #1F3355;
+  --color-border: #2C4468;
+  --color-fg: #E7EEF7;
+  --color-fg-muted: #93A8C4;
+  --color-primary: #8FB3D9;
+  --color-accent: #6E9BC8;
+  --color-warning: #D97873;
+  --color-success: #7BA882;
+  --color-series: #5E84AC;
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.35), 0 4px 14px rgb(0 0 0 / 0.30);
+  --gradient-hero:
+    linear-gradient(180deg, #0B1424 0%, #1F3A5F 55%, #182741 100%);
+}
+
+@layer base {
+  html {
+    font-size: var(--font-size-base);
+  }
+  body {
+    background: var(--color-bg);
+    color: var(--color-fg);
+    font-family: -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', sans-serif;
+    /* 焦点可见：键盘走完主流程 */
+    :focus-visible {
+      outline: 2px solid var(--color-accent);
+      outline-offset: 2px;
+    }
+  }
+  /* 数字统一等宽 + 右对齐 */
+  .num {
+    font-family: ui-monospace, SFMono-Regular, Consolas, 'JetBrains Mono', monospace;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    direction: rtl;
+  }
+  .num-l {
+    font-family: ui-monospace, SFMono-Regular, Consolas, 'JetBrains Mono', monospace;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@layer components {
+  .card {
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-card);
+  }
+  .hero-gradient {
+    background: var(--gradient-hero);
+  }
+}

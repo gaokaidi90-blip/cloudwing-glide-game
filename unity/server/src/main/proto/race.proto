@@ -1,0 +1,65 @@
+syntax = "proto3";
+
+package cloudwing.race;
+
+option java_package = "com.cloudwing.race.proto";
+option java_multiple_files = true;
+
+// 帧协议：服务端 20Hz 下发所有玩家状态，客户端 60fps 插值渲染
+message Frame {
+  uint32 tick = 1;
+  repeated PlayerState players = 2;
+  uint32 seed = 3; // 气流布局随机种子，8 人一致
+}
+
+message PlayerState {
+  uint64 player_id = 1;
+  Position pos = 2;
+  Quaternion rot = 3;
+  float speed = 4;
+  float wing_force = 5;
+  float altitude = 6;
+  int32 score = 7;
+  int32 finish_rank = 8; // 0 = 未完赛
+  bool dnf = 9; //未完赛
+}
+
+message Position {
+  float x = 1;
+  float y = 2;
+  float z = 3;
+}
+
+message Quaternion {
+  float x = 1;
+  float y = 2;
+  float z = 3;
+  float w = 4;
+}
+
+// 客户端 → 服务端：输入上报
+message InputFrame {
+  uint64 player_id = 1;
+  float tilt = 2;     // -1～1
+  float pitch = 3;   // -1～1
+  bool flap = 4;
+  bool emergency_flap = 5;
+}
+
+// 房间管理
+message RoomJoin {
+  uint64 player_id = 1;
+  string room_id = 2;
+}
+
+message RoomLeave {
+  uint64 player_id = 1;
+}
+
+message RoomState {
+  string room_id = 1;
+  uint32 player_count = 2;
+  uint32 max_players = 3; // 8 人
+  repeated uint64 player_ids = 4;
+  bool racing = 5;
+}

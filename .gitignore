@@ -1,0 +1,17 @@
+node_modules/
+.next/
+dist/
+tmp/
+*.log
+*.lock
+.workbuddy/
+unity/client/Library/
+unity/client/obj/
+unity/client/Logs/
+unity/client/.vs/
+unity/client/.vsconfig
+unity/client/UserSettings/
+unity/server/target/
+unity/server/.mvn/
+unity/server/.idea/
+install_unity.vbs
